@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Estadísticas de Incidencias</title>
+  <link rel="stylesheet" href="../styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Estadísticas de Incidencias</h1>
+    <div class="header-actions">
+      <div id="userInfo"></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <nav class="sub-nav">
+        <a href="panel.html" class="logout-button" style="text-decoration: none;">⬅ Volver al Panel de Validación</a>
+      </nav>
+      
+      <div>
+        <canvas id="incidentsChart"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    window.API_BASE = location.origin + '/incidencias/api';
+
+    async function checkUserStatus() {
+      // ... (código para verificar que el usuario sea validador) ...
+      // Es el mismo que en los otros archivos del panel
+    }
+
+    async function fetchStatistics() {
+      const res = await fetch(`${window.API_BASE}/get_statistics.php`);
+      const data = await res.json();
+      if (!data.ok) throw new Error('Error al cargar estadísticas');
+      return data.stats;
+    }
+
+    function renderChart(stats) {
+      const ctx = document.getElementById('incidentsChart');
+      
+      // Extraemos las etiquetas (nombres de tipo) y los valores (totales)
+      const labels = stats.map(item => item.tipo_nombre);
+      const data = stats.map(item => item.total_incidencias);
+
+      new Chart(ctx, {
+        type: 'bar', // Tipo de gráfico: barras
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Total de Incidencias por Tipo',
+            data: data,
+            backgroundColor: 'rgba(54, 162, 235, 0.6)',
+            borderColor: 'rgba(54, 162, 235, 1)',
+            borderWidth: 1
+          }]
+        },
+        options: {
+          scales: {
+            y: {
+              beginAtZero: true
+            }
+          }
+        }
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      // await checkUserStatus(); // Descomentar si se quiere proteger la página
+      const stats = await fetchStatistics();
+      renderChart(stats);
+    });
+  </script>
+</body>
+</html>

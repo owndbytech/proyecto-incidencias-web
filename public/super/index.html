@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acceso de Validador</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body class="login-body">
+
+  <main class="login-container">
+    <section class="panel">
+      <h1>Acceso de Validador</h1>
+      <p>Inicia sesión para gestionar las incidencias.</p>
+      <form id="loginForm">
+        <label>Correo Electrónico
+          <input type="email" name="email" required>
+        </label>
+        <label>Contraseña
+          <input type="password" name="password" required>
+        </label>
+        <button type="submit">Iniciar Sesión</button>
+      </form>
+      <p id="loginMsg"></p>
+    </section>
+  </main>
+
+  <script>
+    // Definimos la URL base de la API
+    window.API_BASE = location.origin + '/incidencias/api';
+
+    const $ = (s) => document.querySelector(s);
+    const msg = (t, ok = true) => {
+      const p = $('#loginMsg');
+      p.textContent = t;
+      p.className = ok ? 'ok' : 'err';
+    };
+
+    $('#loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const email = fd.get('email');
+      const password = fd.get('password');
+
+      msg('Verificando...', true);
+
+      try {
+        const res = await fetch(`${window.API_BASE}/login_validator.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await res.json();
+
+        if (!data.ok) {
+          throw new Error(data.error || 'Error desconocido');
+        }
+
+        // Si el login es exitoso, redirigimos al panel principal del validador
+        // que crearemos en el siguiente paso.
+        window.location.href = 'panel.html';
+
+      } catch (err) {
+        msg(err.message, false);
+      }
+    });
+  </script>
+</body>
+</html>

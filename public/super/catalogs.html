@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestión de Catálogos</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header>
+    <h1>Gestión de Catálogos</h1>
+    <div class="header-actions">
+      <div id="userInfo"></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <nav class="sub-nav">
+        <a href="panel.html" class="logout-button" style="text-decoration: none;">⬅ Volver al Panel de Validación</a>
+      </nav>
+      
+      <div class="catalog-manager-3col">
+        <div class="catalog-column">
+          <h3>Provincias</h3>
+          <ul id="provinciasList">Cargando...</ul>
+          <form id="addProvinciaForm" class="add-form">
+            <input type="text" name="nombre" placeholder="Nueva provincia" required><button type="submit">Agregar</button>
+          </form>
+        </div>
+
+        <div class="catalog-column">
+          <h3 id="municipiosTitle">Municipios</h3>
+          <ul id="municipiosList">Selecciona una provincia...</ul>
+          <form id="addMunicipioForm" class="add-form" style="display: none;">
+            <input type="text" name="nombre" placeholder="Nuevo municipio" required><button type="submit">Agregar</button>
+          </form>
+        </div>
+
+        <div class="catalog-column">
+          <h3 id="barriosTitle">Barrios</h3>
+          <ul id="barriosList">Selecciona un municipio...</ul>
+          <form id="addBarrioForm" class="add-form" style="display: none;">
+            <input type="text" name="nombre" placeholder="Nuevo barrio" required><button type="submit">Agregar</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    window.API_BASE = location.origin + '/incidencias/api';
+    let catalogs = {};
+    let selectedProvincia = null;
+    let selectedMunicipio = null;
+
+    // --- FUNCIONES DE LA API COMPLETAS ---
+    async function checkUserStatus() {
+      try {
+        const res = await fetch(`${window.API_BASE}/get_user_status.php`);
+        const status = await res.json();
+        if (!status.loggedIn || status.user.rol !== 'validador') {
+          window.location.href = 'index.html';
+          return;
+        }
+        document.getElementById('userInfo').innerHTML = `
+          <span>Usuario: <strong>${status.user.nombre}</strong></span>
+          <a href="/incidencias/api/logout.php" class="logout-button">Cerrar Sesión</a>
+        `;
+      } catch (e) { 
+        window.location.href = 'index.html'; 
+      }
+    }
+
+    async function fetchCatalogs() {
+      const res = await fetch(`${window.API_BASE}/get_catalogs.php`);
+      const data = await res.json();
+      if (!data.ok) throw new Error('Error al cargar catálogos');
+      catalogs = data.data;
+      renderAllLists();
+    }
+    
+    async function apiRequest(tabla, accion, data) {
+      const res = await fetch(`${window.API_BASE}/manage_catalog.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabla, accion, ...data })
+      });
+      const result = await res.json();
+      if (!result.ok) throw new Error(result.error);
+      return result;
+    }
+
+    // --- FUNCIONES DE RENDERIZADO INTERACTIVAS ---
+    function renderList(listId, items, tableName, clickHandler, selectedId) {
+      const list = document.getElementById(listId);
+      list.innerHTML = '';
+      if (!items || items.length === 0) {
+        list.innerHTML = '<li>No hay elementos.</li>';
+        return;
+      }
+      for (const item of items) {
+        const li = document.createElement('li');
+        li.textContent = item.nombre;
+        if (item.id == selectedId) li.classList.add('selected');
+        
+        const deleteButton = document.createElement('button');
+        deleteButton.textContent = 'x';
+        deleteButton.className = 'delete-btn';
+        deleteButton.onclick = (e) => { e.stopPropagation(); handleDeleteItem(tableName, item.id); };
+        
+        li.appendChild(deleteButton);
+        li.onclick = () => clickHandler(item);
+        list.appendChild(li);
+      }
+    }
+
+    function renderAllLists() {
+      renderList('provinciasList', catalogs.provincias, 'provincias', handleProvinciaClick, selectedProvincia?.id);
+
+      const municipiosFiltrados = selectedProvincia ? catalogs.municipios.filter(m => m.provincia_id == selectedProvincia.id) : [];
+      document.getElementById('municipiosList').innerHTML = selectedProvincia ? '' : '<li>Selecciona una provincia...</li>';
+      renderList('municipiosList', municipiosFiltrados, 'municipios', handleMunicipioClick, selectedMunicipio?.id);
+      
+      const barriosFiltrados = selectedMunicipio ? catalogs.barrios.filter(b => b.municipio_id == selectedMunicipio.id) : [];
+      document.getElementById('barriosList').innerHTML = selectedMunicipio ? '' : '<li>Selecciona un municipio...</li>';
+      renderList('barriosList', barriosFiltrados, 'barrios', () => {}, null);
+      
+      updateFormVisibility();
+    }
+
+    function updateFormVisibility() {
+        document.getElementById('addMunicipioForm').style.display = selectedProvincia ? 'flex' : 'none';
+        document.getElementById('addBarrioForm').style.display = selectedMunicipio ? 'flex' : 'none';
+        document.getElementById('municipiosTitle').textContent = selectedProvincia ? `Municipios de ${selectedProvincia.nombre}` : 'Municipios';
+        document.getElementById('barriosTitle').textContent = selectedMunicipio ? `Barrios de ${selectedMunicipio.nombre}` : 'Barrios';
+    }
+
+    // --- MANEJADORES DE EVENTOS ---
+    function handleProvinciaClick(provincia) {
+        if (selectedProvincia?.id === provincia.id) {
+            selectedProvincia = null;
+            selectedMunicipio = null;
+        } else {
+            selectedProvincia = provincia;
+            selectedMunicipio = null;
+        }
+        renderAllLists();
+    }
+    
+    function handleMunicipioClick(municipio) {
+        if (selectedMunicipio?.id === municipio.id) {
+            selectedMunicipio = null;
+        } else {
+            selectedMunicipio = municipio;
+        }
+        renderAllLists();
+    }
+
+    async function handleAddItem(e, tableName, parentData) {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const input = form.querySelector('input[name="nombre"]');
+      const nombre = input.value.trim();
+      if (!nombre) return;
+
+      try {
+        await apiRequest(tableName, 'add', { nombre, ...parentData });
+        input.value = '';
+        await fetchCatalogs();
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    async function handleDeleteItem(tableName, id) {
+      if (!confirm('¿Seguro? Esta acción eliminará también los elementos asociados (ej: al borrar una provincia se borran sus municipios y barrios).')) return;
+      try {
+        await apiRequest(tableName, 'delete', { id });
+        
+        if (tableName === 'provincias' && selectedProvincia?.id == id) {
+            selectedProvincia = null;
+            selectedMunicipio = null;
+        }
+        if (tableName === 'municipios' && selectedMunicipio?.id == id) {
+            selectedMunicipio = null;
+        }
+
+        await fetchCatalogs();
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    // --- INICIALIZACIÓN ---
+    document.addEventListener('DOMContentLoaded', async () => {
+      await checkUserStatus();
+      await fetchCatalogs();
+
+      document.getElementById('addProvinciaForm').addEventListener('submit', (e) => handleAddItem(e, 'provincias', {}));
+      document.getElementById('addMunicipioForm').addEventListener('submit', (e) => handleAddItem(e, 'municipios', { provincia_id: selectedProvincia.id }));
+      document.getElementById('addBarrioForm').addEventListener('submit', (e) => handleAddItem(e, 'barrios', { municipio_id: selectedMunicipio.id }));
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Validador</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header>
+    <h1>Panel de Validador</h1>
+    <div class="header-actions">
+      <div id="userInfo"></div>
+      <nav>
+        <a href="catalogs.html" class="logout-button" style="text-decoration: none;">Gestionar Catálogos</a>
+        <a href="statistics.html" class="logout-button" style="text-decoration: none;">Ver Estadísticas</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Incidencias Pendientes de Validación</h2>
+      <div id="pendingIncidentsContainer"><p>Cargando...</p></div>
+    </section>
+
+    <section class="panel">
+      <h2>Unir Reportes Duplicados</h2>
+      <form id="mergeForm" class="add-form" style="grid-template-columns: 1fr 1fr 1fr; align-items: flex-end;">
+        <label>ID del Reporte a CONSERVAR<input type="number" name="master_id" required></label>
+        <label>ID del Reporte a ELIMINAR<input type="number" name="duplicate_id" required></label>
+        <button type="submit">Unir Reportes</button>
+      </form>
+      <p id="mergeMsg" style="margin-top: 8px; font-size: 14px;"></p>
+    </section>
+    
+    <section class="panel">
+      <h2>Reportes Aprobados (Publicados)</h2>
+      <div id="approvedIncidentsContainer"><p>Cargando...</p></div>
+    </section>
+  </main>
+
+  <script>
+    window.API_BASE = location.origin + '/incidencias/api';
+
+    async function checkUserStatus() {
+      try {
+        const res = await fetch(`${window.API_BASE}/get_user_status.php`);
+        const status = await res.json();
+        if (!status.loggedIn || status.user.rol !== 'validador') {
+          window.location.href = 'index.html'; return null;
+        }
+        return status.user;
+      } catch (e) { window.location.href = 'index.html'; return null; }
+    }
+
+    async function fetchIncidents(estado) {
+      const res = await fetch(`${window.API_BASE}/list_incidents.php?estado=${estado}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(`Error al cargar incidencias con estado: ${estado}`);
+      return data.items;
+    }
+
+    function renderIncidents(incidents, containerId, showDeleteButton = false) {
+      const container = document.getElementById(containerId);
+      if (!incidents || incidents.length === 0) {
+        container.innerHTML = `<p>No hay incidencias en esta lista.</p>`;
+        return;
+      }
+      let html = '<table class="incidents-table">';
+      html += `<tr><th>Foto</th><th>ID</th><th>Título</th><th>Tipo ID</th><th>Fecha Reporte</th><th>Acciones</th></tr>`;
+      for (const incident of incidents) {
+        const thumbnailUrl = incident.photos && incident.photos.length > 0 ? incident.photos[0] : 'https://via.placeholder.com/60x40.png?text=N/A';
+        html += `
+          <tr>
+            <td><img src="${thumbnailUrl}" alt="Vista previa de ${incident.titulo}" class="thumbnail"></td>
+            <td>${incident.id}</td>
+            <td>${incident.titulo}</td>
+            <td>${incident.tipo_id}</td>
+            <td>${new Date(incident.fecha_reporte).toLocaleString('es-DO')}</td>
+            <td class="actions">
+              ${!showDeleteButton ? `<button onclick="approveIncident(${incident.id})">Aprobar</button><button onclick="rejectIncident(${incident.id})">Rechazar</button>` : ''}
+              ${showDeleteButton ? `<button class="delete-btn" onclick="deleteIncident(${incident.id})">Eliminar</button>` : ''}
+            </td>
+          </tr>`;
+      }
+      html += '</table>';
+      container.innerHTML = html;
+    }
+
+    async function updateIncidentStatus(id, action) {
+      try {
+        const res = await fetch(`${window.API_BASE}/validate_incident.php`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action }) });
+        const data = await res.json();
+        if (!data.ok) { throw new Error(data.error); }
+        // Recargar ambas listas
+        const pending = await fetchIncidents('pendiente');
+        renderIncidents(pending, 'pendingIncidentsContainer');
+        const approved = await fetchIncidents('publicada');
+        renderIncidents(approved, 'approvedIncidentsContainer', true);
+      } catch (err) { alert('Error: ' + err.message); }
+    }
+    
+    async function deleteIncident(id) {
+        if (!confirm(`¿Estás seguro de que deseas ELIMINAR PERMANENTEMENTE la incidencia #${id}?`)) return;
+        try {
+            const res = await fetch(`${window.API_BASE}/delete_incident.php`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+            const data = await res.json();
+            if (!data.ok) { throw new Error(data.error); }
+            alert(data.message);
+            // Recargar lista de aprobados
+            const approved = await fetchIncidents('publicada');
+            renderIncidents(approved, 'approvedIncidentsContainer', true);
+        } catch (err) { alert('Error: ' + err.message); }
+    }
+
+    function approveIncident(id) { if (confirm(`¿APROBAR la incidencia #${id}?`)) { updateIncidentStatus(id, 'approve'); } }
+    function rejectIncident(id) { if (confirm(`¿RECHAZAR la incidencia #${id}?`)) { updateIncidentStatus(id, 'reject'); } }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      const user = await checkUserStatus();
+      if (user) {
+        document.getElementById('userInfo').innerHTML = `<span>Usuario: <strong>${user.nombre}</strong></span><a href="/incidencias/api/logout.php" class="logout-button">Cerrar Sesión</a>`;
+        
+        const pendingIncidents = await fetchIncidents('pendiente');
+        renderIncidents(pendingIncidents, 'pendingIncidentsContainer');
+        const approvedIncidents = await fetchIncidents('publicada');
+        renderIncidents(approvedIncidents, 'approvedIncidentsContainer', true);
+      }
+
+      document.getElementById('mergeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msgEl = document.getElementById('mergeMsg');
+        const form = e.currentTarget;
+        const master_id = form.querySelector('input[name="master_id"]').value;
+        const duplicate_id = form.querySelector('input[name="duplicate_id"]').value;
+
+        if (!master_id || !duplicate_id) {
+          msgEl.textContent = 'Ambos IDs son requeridos.';
+          msgEl.style.color = '#ff8b8b';
+          return;
+        }
+        if (master_id === duplicate_id) {
+          msgEl.textContent = 'Los IDs no pueden ser iguales.';
+          msgEl.style.color = '#ff8b8b';
+          return;
+        }
+
+        if (!confirm(`¿Seguro que quieres ELIMINAR el reporte #${duplicate_id} y conservas el #${master_id}? Esta acción no se puede deshacer.`)) {
+          return;
+        }
+
+        try {
+          msgEl.textContent = 'Procesando...';
+          msgEl.style.color = '#9fb2c3';
+          const res = await fetch(`${window.API_BASE}/merge_incidents.php`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ master_id, duplicate_id })
+          });
+          const data = await res.json();
+          if (!data.ok) { throw new Error(data.error); }
+
+          msgEl.textContent = data.message;
+          msgEl.style.color = '#79ffa5';
+          form.reset();
+          
+          const pending = await fetchIncidents('pendiente');
+          renderIncidents(pending, 'pendingIncidentsContainer');
+
+        } catch (err) {
+          msgEl.textContent = 'Error: ' + err.message;
+          msgEl.style.color = '#ff8b8b';
+        }
+      });
+    });
+  </script>
+</body>
+</html>
